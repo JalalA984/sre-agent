@@ -17,7 +17,7 @@ Defaults to free, locally-hosted LLMs — no paid API calls required.
 ## Roadmap
 
 - [x] **Phase 1 — Data ingestion & processing** *(below)*
-- [ ] Phase 2 — Custom LangGraph tools (`get_recent_logs`, `get_logs_by_severity`)
+- [x] **Phase 2 — Custom LangGraph tools** *(below)*
 - [ ] Phase 3 — LLM-driven stack-trace analysis (`analyze_stack_trace`)
 - [ ] Phase 4 — External alerting via MCP (Slack / GitHub)
 
@@ -81,3 +81,68 @@ Wrote data/processed/system_logs.json (15.4 MiB)
 ```
 
 Processed JSON lives in `data/processed/` (gitignored — reproducible from `parse_bgl.py`).
+
+---
+
+## Phase 2 — Custom LangGraph tools & agent scaffolding
+
+Phase 2 stands up the agent itself: a ReAct-style LangGraph with two custom tools the reasoning LLM can call to query the parsed log store.
+
+**Tools** — [`tools.py`](./tools.py) — each decorated with `@tool` so LangGraph exposes them to the model. The docstrings are the LLM's contract: they dictate when and how the model will choose each tool, so they are written precisely rather than decoratively.
+
+| Tool | Signature | What it does |
+| --- | --- | --- |
+| `get_recent_logs` | `(time_window_mins: int) -> list[dict]` | Returns log entries from the most recent N minutes of the dataset. Because BGL is historical (2005), "recent" is measured relative to the latest timestamp in the parsed file, not wall-clock time. |
+| `get_logs_by_severity` | `(severity: str, limit: int) -> list[dict]` | Returns up to `limit` entries matching a severity level (`INFO`, `WARNING`, `ERROR`, `FATAL`, `SEVERE`, `FAILURE`). Returns the most-recent matches, ordered oldest-to-newest for readability. |
+
+The log file is loaded once and cached via `functools.lru_cache`; timestamps are pre-parsed to `datetime` objects on first load so filtering is a simple comparison rather than a re-parse per call.
+
+**Agent** — [`agent.py`](./agent.py) — a minimal LangGraph ReAct loop:
+
+```
+          ┌──────────────┐
+START ──► │  assistant   │ ◄──┐
+          │ (Qwen 3 8B)  │    │
+          └──────┬───────┘    │
+                 │            │
+          tools_condition     │
+                 │            │
+         ┌───────┴──────┐     │
+         ▼              ▼     │
+      ┌───────┐      (END)    │
+      │ tools │               │
+      └───┬───┘               │
+          └───────────────────┘
+```
+
+- **`AgentState`** — a `TypedDict` with a single `messages` field (`Annotated[list[AnyMessage], add_messages]`) so each turn appends to the conversation. Additional state fields (`error_logs`, `root_cause`) will be introduced in Phase 3 when they actually carry data between nodes.
+- **`assistant()` node** — prepends a system prompt describing the tools and their preferred uses, then invokes `ChatOllama(model="qwen3:8b", temperature=0)` with tools bound. `temperature=0` is deliberate: tool routing should be deterministic, not creative.
+- **`build_graph()`** — wires `START → assistant → tools_condition → tools → assistant`. `tools_condition` (from `langgraph.prebuilt`) routes to the tools node when the LLM emits a tool call, or to `END` when it returns a final answer.
+
+**Running the agent.**
+
+```bash
+# One-time: pull the reasoning model (~5 GB)
+ollama pull qwen3:8b
+
+python agent.py
+```
+
+The included `__main__` block sends *"Show me the 5 most recent FATAL log entries"* and pretty-prints every message in the final state. Expected output shape:
+
+```
+================================ Human Message =================================
+Show me the 5 most recent FATAL log entries.
+================================== Ai Message ==================================
+Tool Calls:
+  get_logs_by_severity
+  Args:
+    severity: FATAL
+    limit: 5
+================================= Tool Message =================================
+[{"timestamp": "2005-06-05T15:...", "severity": "FATAL", ...}, ...]
+================================== Ai Message ==================================
+Here are the 5 most recent FATAL log entries: ...
+```
+
+**First call is slow** — Ollama cold-starts Qwen 3 on the first invocation. Subsequent calls are fast. Qwen 3 also emits `<think>` reasoning blocks in its output; LangGraph handles them transparently.

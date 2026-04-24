@@ -57,7 +57,7 @@ def parse_line(line: str):
         "service_name": component,
         "message": message,
         "node": node,
-        # "-" = normal; any other token is BGL's alert category (ground truth for Phase 3 testing).
+        # "-" = normal; any other token is BGL's alert category.
         "label": label,
     }, dt
 
