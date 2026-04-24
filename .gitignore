@@ -1,4 +1,5 @@
 init.md
+transcript.txt
 
 # --- Python ---
 .venv/
@@ -22,10 +23,12 @@ dist/
 
 # --- Editor / OS ---
 .vscode/
+.claude/
 .idea/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
 
 # --- Project data artifacts ---
 # Raw log datasets (Loghub etc.) can be huge and are re-downloadable
