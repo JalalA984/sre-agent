@@ -18,8 +18,9 @@ from pathlib import Path
 RAW_LOG = Path("data/raw/BGL.log")
 OUT_JSON = Path("data/processed/system_logs.json")
 
-# Anything else in field 9 is a parser collision with a message that contained
-# spaces in unexpected places. Roughly 10 of 4.7M rows — safe to drop.
+# Whitelist of legitimate BGL severity values. Lines whose field-9 value is not
+# in this set are parser collisions (a message containing unexpected whitespace
+# pushed an unrelated token into the severity slot): roughly 10 of 4.75M rows.
 VALID_SEVERITIES = {"INFO", "WARNING", "ERROR", "FATAL", "SEVERE", "FAILURE"}
 
 # BGL uses a non-standard datetime format: 2005-06-04-00.24.32.398284
@@ -27,6 +28,7 @@ DT_PATTERN = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-(\d{2})\.(\d{2})\.(\d{2})\.(\
 
 
 def parse_dt(token: str) -> datetime | None:
+    """Parse a BGL-format timestamp token into a `datetime`, or None if malformed."""
     m = DT_PATTERN.match(token)
     if not m:
         return None
@@ -70,7 +72,7 @@ def main():
     args = ap.parse_args()
 
     if not RAW_LOG.exists():
-        raise SystemExit(f"Expected {RAW_LOG} — run the download step first.")
+        raise SystemExit(f"Expected {RAW_LOG}: run the download step first.")
 
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
 
@@ -101,7 +103,7 @@ def main():
 
             if dt < start_dt:
                 continue
-            # BGL is chronologically sorted, so once we pass end_dt we're done —
+            # BGL is chronologically sorted, so once we pass end_dt we're done:
             # no reason to stream the remaining ~700 MiB.
             if dt > end_dt:
                 break

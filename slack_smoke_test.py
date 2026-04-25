@@ -27,6 +27,7 @@ NPX = "npx.cmd" if sys.platform == "win32" else "npx"
 
 
 async def main():
+    """Spawn the Slack MCP server, list its tools, post a test message to #incidents."""
     client = MultiServerMCPClient(
         {
             "slack": {
@@ -48,12 +49,12 @@ async def main():
 
     post = next((t for t in tools if t.name == "slack_post_message"), None)
     if post is None:
-        raise RuntimeError("slack_post_message not found — check the MCP server output above")
+        raise RuntimeError("slack_post_message not found: check the MCP server output above")
 
     result = await post.ainvoke(
         {
             "channel_id": SLACK_CHANNEL_ID,
-            "text": "hello from sre-agent — MCP smoke test",
+            "text": "hello from sre-agent: MCP smoke test",
         }
     )
     print("\nPost result:")
